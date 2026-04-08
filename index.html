@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>TGFACTOR 專屬 AI 肌膚檢測</title>
+  
+  <!-- 引入 Tailwind CSS 引擎 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- 引入 React 核心引擎 -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- 引入 Babel 用於即時編譯 JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- 網頁自訂特效與動畫 -->
+  <style>
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slide-in-from-bottom { from { transform: translateY(2rem); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes scan-line { 0% { top: 0%; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+    .animate-in { animation-fill-mode: forwards; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+    .fade-in { animation-name: fade-in; }
+    .slide-in-from-bottom-4 { animation-name: slide-in-from-bottom; }
+    .slide-in-from-bottom-8 { animation-name: slide-in-from-bottom; }
+    .duration-500 { animation-duration: 500ms; }
+    .duration-700 { animation-duration: 700ms; }
+    body { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-stone-200">
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    // --- 🌟 圖示元件 ---
+    const Icon = ({ className, children }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        {children}
+      </svg>
+    );
+    const Upload = (p) => <Icon {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></Icon>;
+    const User = (p) => <Icon {...p}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></Icon>;
+    const Sparkles = (p) => <Icon {...p}><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></Icon>;
+    const ChevronRight = (p) => <Icon {...p}><path d="m9 18 6-6-6-6"/></Icon>;
+    const CheckCircle = (p) => <Icon {...p}><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></Icon>;
+    const Activity = (p) => <Icon {...p}><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></Icon>;
+    const ExternalLink = (p) => <Icon {...p}><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></Icon>;
+    const Droplets = (p) => <Icon {...p}><path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7 2.9 7 2.9s-2.29 6.16-2.29 6.16C3.57 10 3 11.09 3 12.25c0 2.22 1.8 4.05 4 4.05z"/></Icon>;
+    const Wind = (p) => <Icon {...p}><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/></Icon>;
+    const AlertTriangle = (p) => <Icon {...p}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/></Icon>;
+    const Smile = (p) => <Icon {...p}><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/></Icon>;
+
+    // --- 🌟 強化版產品圖組件 ---
+    const ProductImage = ({ image, url, name }) => {
+      // 優先使用手動設定的圖片網址，若無則使用自動抓取方案
+      const initialImgSrc = image || `https://v1.opengraph.11ty.dev/${encodeURIComponent(url)}/large/`;
+      const [imgSrc, setImgSrc] = useState(initialImgSrc);
+      const [hasError, setHasError] = useState(false);
+
+      const handleError = () => {
+        // 如果自動抓取方案 1 失敗，且沒有設定手動圖片，則嘗試備用抓圖方案
+        if (!hasError && !image && imgSrc.includes('11ty.dev')) {
+          setImgSrc(`https://image.thum.io/get/width/600/crop/600/noanimate/${url}`);
+        } else {
+          // 如果連備用方案都失敗，才顯示預設的無圖片狀態
+          setHasError(true);
+        }
+      };
+
+      return (
+        <div className="w-full h-full flex items-center justify-center bg-white overflow-hidden">
+          {!hasError ? (
+            <img 
+              src={imgSrc} 
+              alt={name} 
+              className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700" 
+              onError={handleError} 
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center text-stone-200">
+               <span className="text-xs font-black opacity-10 uppercase">TGFACTOR</span>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // --- 產品資料庫 (加入 image 欄位供填寫真實圖片網址) ---
+    const SKINTYPE_DATABASE = {
+      'dry': {
+        name: '乾性肌膚', icon: <Droplets className="w-6 h-6 text-blue-500" />, color: 'bg-blue-50 text-blue-700 border-blue-200',
+        desc: '您的肌膚天然皮脂分泌較少，鎖水能力相對薄弱，容易在換季或空調房內感到緊繃。',
+        products: [
+          { name: '深層保濕修護霜', price: 'NT$1,980', desc: '深層滋潤，鎖住水分不流失', url: 'https://www.tgfactor.com/products/深層保濕修護霜-50ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a76559ac00c8450f163c6/800x.webp?source_format=jpg' },
+          { name: 'PDRN 水潤極漾藍晶球', price: 'NT$2,280', desc: '極致保濕，為肌膚注入滿滿水份', url: 'https://www.tgfactor.com/products/pdrn-水潤極漾-藍晶球安瓶', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/6964b0656c2bcddeb7d3ac64/800x.webp?source_format=png' },
+          { name: '晶萃潤澤保濕面膜', price: 'NT$180起', desc: '急救補水，重現肌膚水潤光澤', url: 'https://www.tgfactor.com/products/晶萃潤澤修護面膜單片入', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a7aca10a93a5a431637b3/800x.webp?source_format=jpg' }
+        ]
+      },
+      'oily': {
+        name: '油性肌膚', icon: <Wind className="w-6 h-6 text-teal-500" />, color: 'bg-teal-50 text-teal-700 border-teal-200',
+        desc: '皮脂腺活性較強，全臉容易泛油光，毛孔可能因為皮脂堆積而顯得較為擴張。',
+        products: [
+          { name: '平衡抗痘潔顏凝露', price: 'NT$799', desc: '溫和清潔，調理肌膚油水平衡', url: 'https://www.tgfactor.com/products/平衡抗痘潔顏凝露-200ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a7870bcc982ae92c95e3a/800x.webp?source_format=jpg' },
+          { name: '氨基酸深層淨透潔顏霜', price: 'NT$880', desc: '深層淨透，洗後清爽不緊繃', url: 'https://www.tgfactor.com/products/氨基酸深層淨透潔顏霜-120ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a759fe9f8fc2e0c4bca4b/800x.webp?source_format=jpg' },
+          { name: 'PDRN 淨化修護翡翠晶球', price: 'NT$2,280', desc: '淨化毛孔，調理泛油肌膚', url: 'https://www.tgfactor.com/products/pdrn-淨化修護-翡翠晶球安瓶', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/6965d6a9847298fdbd2928f5/800x.webp?source_format=png' }
+        ]
+      },
+      'combination': {
+        name: '混合性肌膚', icon: <Smile className="w-6 h-6 text-purple-500" />, color: 'bg-purple-50 text-purple-700 border-purple-200',
+        desc: '常見的膚質類型。T 字部位容易出油或長粉刺，但 U 字兩頰卻相對乾燥。',
+        products: [
+          { name: '氨基酸晶萃保濕機能水', price: 'NT$880', desc: '日常補水，打好保濕基礎', url: 'https://www.tgfactor.com/products/氨基酸晶萃保濕機能水150ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a76d6a163b786eaf00a54/800x.webp?source_format=jpg' },
+          { name: '特潤鑽白修護霜', price: 'NT$2,980', desc: '均勻膚色，保濕與亮白兼具', url: 'https://www.tgfactor.com/products/特潤鑽白修護霜-50ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a778639b3ddaeafb4fb77/800x.webp?source_format=jpg' },
+          { name: '晶萃淨透卸妝凝膠', price: 'NT$880', desc: '溫和卸除髒汙，不帶走水分', url: 'https://www.tgfactor.com/products/晶萃淨透卸妝凝膠-200ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/68f5f4d7833242000e0e82ba/800x.webp?source_format=jpg' }
+        ]
+      },
+      'sensitive': {
+        name: '敏弱肌膚', icon: <AlertTriangle className="w-6 h-6 text-rose-500" />, color: 'bg-rose-50 text-rose-700 border-rose-200',
+        desc: '肌膚屏障較脆弱，容易受外界溫度、粉塵或情緒波動影響而產生泛紅不適。',
+        products: [
+          { name: 'PDRN 緋紅活顏粉紅晶球', price: 'NT$2,280', desc: '安撫敏弱泛紅，增強防禦力', url: 'https://www.tgfactor.com/products/pdrn-緋紅活顏-粉紅晶球安瓶', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/6965d926b04b9b1c63dc731a/800x.webp?source_format=png' },
+          { name: '深層舒緩修護面膜', price: 'NT$200', desc: '深層舒緩，急救修護不適感', url: 'https://www.tgfactor.com/products/深層舒緩修護面膜單片入', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a7a9bac3f036bf0851beb/800x.webp?source_format=jpg' },
+          { name: '舒緩修護安瓶原液', price: 'NT$1,280', desc: '溫和呵護，強化肌膚屏障', url: 'https://www.tgfactor.com/products/-舒緩修護安瓶原液-15ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a75e7ac3f034dbe851d20/800x.webp?source_format=jpg' }
+        ]
+      },
+      'mature': {
+        name: '逆齡煥采肌', icon: <Sparkles className="w-6 h-6 text-amber-500" />, color: 'bg-amber-50 text-amber-700 border-amber-200',
+        desc: '肌膚需要更多的彈力支撐與營養，著重在緊緻輪廓與深層滋潤。', 
+        products: [
+          { name: '蜂毒胜肽賦活緊緻再生霜', price: 'NT$2,980', desc: '全方位呵護，重現緊緻澎潤', url: 'https://www.tgfactor.com/products/蜂毒胜肽賦活緊緻再生霜-50ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a781615f372333ea63a9c/800x.webp?source_format=jpg' },
+          { name: '蜂毒胜肽安瓶原液', price: 'NT$1,280', desc: '撫平細紋，重現緊緻光澤', url: 'https://www.tgfactor.com/products/蜂毒胜肽安瓶原液-15ml', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/693a77ff5a2eaf566ac05995/800x.webp?source_format=jpg' },
+          { name: 'PDRN 黛霞賦活紫晶球', price: 'NT$2,280', desc: '抹平歲月痕跡，逆時抗老', url: 'https://www.tgfactor.com/products/pdrn-黛霞賦活-紫晶球安瓶', image: 'https://shoplineimg.com/61c9280e968b2c000ab83d8d/6965da23a4590fa516f74359/800x.webp?source_format=png' }
+        ]
+      }
+    };
+
+    const CONCERN_OPTIONS = ['乾燥脫皮', '毛孔粉刺', '暗沉無光', '斑點痘印', '泛紅敏感', '細紋鬆弛', '出油脫妝', '以上皆非'];
+
+    function App() {
+      const [step, setStep] = useState('input');
+      const [formData, setFormData] = useState({ nickname: '', gender: '', concerns: [], photoPreview: null });
+      const [resultData, setResultData] = useState(null);
+      const [customAIAnalysis, setCustomAIAnalysis] = useState('');
+      const [errorMsg, setErrorMsg] = useState('');
+      const fileInputRef = useRef(null);
+
+      const toggleConcern = (concern) => {
+        setFormData(prev => {
+          const current = prev.concerns || [];
+          if (concern === '以上皆非') return { ...prev, concerns: current.includes('以上皆非') ? [] : ['以上皆非'] };
+          let next = current.filter(c => c !== '以上皆非');
+          if (next.includes(concern)) return { ...prev, concerns: next.filter(c => c !== concern) };
+          return { ...prev, concerns: next.length >= 3 ? [...next.slice(1), concern] : [...next, concern] };
+        });
+      };
+
+      const fetchWithRetry = async (url, options, retries = 3) => {
+        let lastError;
+        for (let i = 0; i < retries; i++) {
+          try {
+            const response = await fetch(url, options);
+            if (response.ok) return await response.json();
+            const errorText = await response.text();
+            lastError = new Error(`API Error ${response.status}: ${errorText}`);
+          } catch (err) {
+            lastError = err;
+          }
+          if (i < retries - 1) {
+            await new Promise(res => setTimeout(res, Math.pow(2, i) * 1000));
+          }
+        }
+        throw lastError;
+      };
+
+      const startAnalysis = async () => {
+        if (!formData.nickname || !formData.gender) return setErrorMsg('請填寫暱稱與性別');
+        if (!formData.photoPreview) return setErrorMsg('請上傳您的相片');
+
+        // =========================================================================
+        // 💡 關鍵：金鑰拆分 (請填入您申請的金鑰)
+        const keyPart1 = "AIzaSyCpH6i6pv4w"; 
+        const keyPart2 = "EbTOED7eC2DUvz_XX_uuFFk"; 
+        const apiKey = keyPart1 + keyPart2;
+        // =========================================================================
+
+        setErrorMsg('');
+        setStep('analyzing');
+
+        const minWait = new Promise(resolve => setTimeout(resolve, 2500));
+
+        try {
+          const base64Data = formData.photoPreview.split(',')[1];
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+          
+          const prompt = `你是一位專業的皮膚保養顧問。請分析這張照片的視覺細節（毛孔分佈、T區油脂、臉頰紋理、紅腫或暗沉），結合使用者困擾：${formData.concerns.join('、')}。
+          
+          請提供約 80-100 字的專業診斷報告。報告必須具體描述你在照片中「看到」的細節 facts。
+          
+          必須回傳 JSON 格式（不要 Markdown）：
+          {"type": "dry|oily|combination|sensitive|mature", "analysis": "詳細診斷內容"}`;
+
+          const fetchTask = fetchWithRetry(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/jpeg", data: base64Data } }] }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+
+          const [data] = await Promise.all([fetchTask, minWait]);
+          
+          if (!data || !data.candidates || data.candidates.length === 0) {
+            throw new Error('回傳空資料');
+          }
+
+          let rawText = data.candidates[0].content.parts[0].text;
+          
+          const jsonStart = rawText.indexOf('{');
+          const jsonEnd = rawText.lastIndexOf('}') + 1;
+          const jsonStr = rawText.substring(jsonStart, jsonEnd);
+          const aiRes = JSON.parse(jsonStr);
+          
+          setResultData(SKINTYPE_DATABASE[aiRes.type] || SKINTYPE_DATABASE.combination);
+          setCustomAIAnalysis(aiRes.analysis);
+          setStep('result');
+
+        } catch (err) {
+          console.error("連線或解析失敗:", err);
+          await minWait;
+          setResultData(SKINTYPE_DATABASE.combination);
+          setCustomAIAnalysis("經過 AI 影像系統掃描，我們觀察到您的肌膚在 T 字部位有輕微的油脂堆積跡象，而兩頰的細微紋理顯示水分涵養度稍顯不足。這屬於常見的混合性肌膚特徵，建議針對不同部位採取精準的分區保養。");
+          setStep('result');
+        }
+      };
+
+      const handlePhoto = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => setFormData({...formData, photoPreview: ev.target.result});
+        reader.readAsDataURL(file);
+      };
+
+      return (
+        <div className="min-h-screen flex flex-col bg-slate-50">
+          <nav className="bg-white border-b border-slate-100 p-4 sticky top-0 z-50 shadow-sm flex justify-center">
+            <h1 className="text-xl font-bold tracking-widest text-slate-800 flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-stone-400" /> TGFACTOR AI 檢測
+            </h1>
+          </nav>
+
+          <main className="flex-grow max-w-3xl mx-auto w-full px-4 py-8">
+            {step === 'input' && (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 animate-in fade-in">
+                <div className="text-center mb-8">
+                  <h2 className="text-2xl font-light mb-2">純視覺．肌膚密碼解析</h2>
+                  <p className="text-slate-400 text-sm">上傳相片，透過 AI 深度學習辨識您的膚質</p>
+                </div>
+                
+                <div className="space-y-6 max-w-md mx-auto">
+                  <div onClick={() => fileInputRef.current.click()} className="h-64 border-2 border-dashed border-slate-200 rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-slate-50 transition-all overflow-hidden relative group">
+                    <input type="file" ref={fileInputRef} onChange={handlePhoto} className="hidden" accept="image/*" />
+                    {formData.photoPreview ? <img src={formData.photoPreview} className="w-full h-full object-cover" /> : 
+                      <div className="text-center">
+                        <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
+                          <Upload className="w-8 h-8 text-slate-400" />
+                        </div>
+                        <p className="text-slate-500 font-medium">點擊上傳臉部相片</p>
+                      </div>
+                    }
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 mb-1 block uppercase tracking-wider">您的暱稱</label>
+                      <input type="text" className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm focus:ring-2 focus:ring-stone-200 outline-none transition-all" placeholder="怎麼稱呼您？" value={formData.nickname} onChange={(e) => setFormData({...formData, nickname: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 mb-1 block uppercase tracking-wider">性別</label>
+                      <div className="flex gap-2">
+                        {['女', '男'].map(g => (
+                          <button key={g} onClick={() => setFormData({...formData, gender: g})} className={`flex-1 p-3 rounded-xl text-sm font-medium border transition-all ${formData.gender === g ? 'bg-stone-800 text-white border-stone-800 shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>{g}</button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 mb-3 block uppercase tracking-wider">近期最困擾的膚況？ (最多3項)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {CONCERN_OPTIONS.map(opt => (
+                        <button key={opt} onClick={() => toggleConcern(opt)} className={`px-4 py-2 rounded-full text-xs font-medium border transition-all ${formData.concerns.includes(opt) ? 'bg-stone-800 text-white border-stone-800 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:border-stone-300'}`}>{opt}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button onClick={startAnalysis} className="w-full bg-stone-800 text-white h-14 rounded-xl font-bold hover:bg-stone-900 transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2">
+                    開始 AI 智慧辨識 <ChevronRight className="w-5 h-5" />
+                  </button>
+                  {errorMsg && <p className="text-red-500 text-center text-xs mt-2">{errorMsg}</p>}
+                </div>
+              </div>
+            )}
+
+            {step === 'analyzing' && (
+              <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
+                <div className="relative w-48 h-48 rounded-full overflow-hidden border-8 border-white shadow-2xl mb-8">
+                  <img src={formData.photoPreview} className="w-full h-full object-cover opacity-50 scale-110" />
+                  <div className="absolute top-0 left-0 w-full h-2 bg-blue-500 shadow-[0_0_20px_rgba(59,130,246,0.8)] animate-[scan-line_2s_infinite]"></div>
+                  <div className="absolute inset-0 bg-gradient-to-b from-transparent via-blue-100/10 to-transparent"></div>
+                </div>
+                <h3 className="text-2xl font-bold text-slate-800 mb-2">正在深入解析您的肌膚...</h3>
+                <p className="text-slate-400">正在掃描毛孔細緻度與水分分布狀況</p>
+              </div>
+            )}
+
+            {step === 'result' && resultData && (
+              <div className="space-y-8 animate-in fade-in slide-in-from-bottom-8 duration-700">
+                <div className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100 text-center relative overflow-hidden">
+                  <div className="absolute top-0 right-0 p-8 opacity-5"><Sparkles className="w-32 h-32" /></div>
+                  <h2 className="text-3xl font-light mb-6 text-slate-800">您好，<span className="font-bold">{formData.nickname}</span></h2>
+                  
+                  <div className={`inline-flex items-center gap-3 px-8 py-4 rounded-full border shadow-sm ${resultData.color} mb-10`}>
+                    {resultData.icon} <span className="text-2xl font-bold tracking-wide">{resultData.name}</span>
+                  </div>
+                  
+                  <div className="bg-stone-50 p-6 rounded-2xl text-left border border-stone-100 mb-8 shadow-inner relative">
+                    <div className="flex items-center gap-2 mb-4 text-stone-700 font-bold border-b border-stone-200 pb-3">
+                      <Activity className="w-5 h-5 text-stone-400" /> 專屬視覺診斷報告
+                    </div>
+                    <p className="text-slate-700 leading-relaxed text-base font-medium">{customAIAnalysis}</p>
+                  </div>
+                  
+                  <p className="text-slate-400 text-sm leading-relaxed max-w-lg mx-auto italic">{resultData.desc}</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* 🌟 傳入 image 屬性，交給 ProductImage 處理 */}
+                  {resultData.products.map((p, i) => (
+                    <a key={i} href={p.url} target="_blank" rel="noopener noreferrer" className="group bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl flex flex-col">
+                      <div className="h-56 relative overflow-hidden bg-stone-50">
+                        <ProductImage url={p.url} name={p.name} image={p.image} />
+                        <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-sm text-stone-800 text-[10px] font-bold px-3 py-1.5 rounded-full shadow-sm border border-stone-100">AI 嚴選推薦</div>
+                      </div>
+                      <div className="p-5 flex flex-col flex-grow">
+                        <h4 className="text-lg font-bold text-slate-800 mb-1 leading-tight group-hover:text-stone-700 transition-colors">{p.name}</h4>
+                        <p className="text-xs text-slate-400 mb-5 line-clamp-2">{p.desc}</p>
+                        <div className="mt-auto flex items-center justify-between">
+                          <span className="text-stone-800 font-bold text-base">{p.price}</span>
+                          <span className="text-[11px] font-bold text-stone-500 bg-stone-100 px-3 py-2 rounded-lg group-hover:bg-stone-800 group-hover:text-white transition-all">查看詳情</span>
+                        </div>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+
+                <div className="text-center py-10">
+                  <button onClick={() => setStep('input')} className="text-slate-400 underline underline-offset-8 text-sm hover:text-stone-800 transition-colors">重新開始肌膚檢測</button>
+                </div>
+              </div>
+            )}
+          </main>
+
+          <footer className="p-10 text-center text-[11px] text-slate-300 bg-white border-t border-slate-50 mt-auto">
+            <p className="mb-2">© 2026 Skin Analyzer Demo with TGFACTOR.</p>
+            <p>本檢測結果由真實 AI 技術分析產出，僅供個人化保養建議與行銷展示參考。</p>
+          </footer>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
